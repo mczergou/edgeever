@@ -324,6 +324,10 @@ if (isDeployCommand) {
   }
 }
 
+const disableBuiltinStorage = envValue("DISABLE_BUILTIN_STORAGE") === "true";
+if (disableBuiltinStorage && (explicitR2BucketName || inheritedR2BucketName)) {
+  throw new Error("Refusing to disable built-in storage on a deployment that uses an R2 bucket.");
+}
 const resolvedR2BucketName = explicitR2BucketName || inheritedR2BucketName;
 const resolvedAuthUsername = explicitAuthUsername || inheritedAuthUsername || "admin";
 const resolvedCommunityRegistryUrl = explicitCommunityRegistryUrl || inheritedCommunityRegistryUrl;
@@ -363,6 +367,7 @@ const runtimeVars = {
   EDGE_EVER_AUTH_LOGIN_IP_MAX_ATTEMPTS: envValue("AUTH_LOGIN_IP_MAX_ATTEMPTS"),
   EDGE_EVER_AUTH_LOGIN_IP_COOLDOWN_SECONDS: envValue("AUTH_LOGIN_IP_COOLDOWN_SECONDS"),
   EDGE_EVER_R2_BUCKET_NAME: resolvedR2BucketName,
+  EDGE_EVER_DISABLE_BUILTIN_STORAGE: disableBuiltinStorage ? "true" : undefined,
   EDGE_EVER_DEMO_MODE: envValue("DEMO_MODE"),
   EDGE_EVER_DEMO_RESET_CRON: envValue("DEMO_RESET_CRON"),
   EDGE_EVER_LOCAL_DEMO_SEED: envValue("LOCAL_DEMO_SEED"),
@@ -384,6 +389,13 @@ if (localDemoSeed && !["true", "false"].includes(localDemoSeed)) {
 config = configureDemoAssetRouting(config, demoMode === "true");
 
 const settings = parseToml(config);
+if (disableBuiltinStorage) {
+  if (demoMode === "true" || localDemoSeed === "true") {
+    throw new Error("EdgeEver demo mode requires built-in attachment storage.");
+  }
+  settings.r2_buckets = settings.r2_buckets?.filter((bucket) => bucket.binding !== "RESOURCES");
+  if (!settings.r2_buckets?.length) delete settings.r2_buckets;
+}
 settings.vars = { ...settings.vars, ...Object.fromEntries(Object.entries(runtimeVars).filter(([, value]) => Boolean(value))) };
 const demoEnabled = vars => String(vars?.EDGE_EVER_DEMO_MODE ?? "").trim().toLowerCase() === "true";
 const addSchedules = (triggers, vars) => {

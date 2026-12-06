@@ -17,7 +17,8 @@ type _AssertCloudflareR2ObjectCompatible = AssertAssignable<
 /** Native Worker bindings are mentioned only at this platform boundary. */
 export type CloudflareStorageBindings = {
   DB: DatabaseAdapter;
-  RESOURCES: BlobStoreAdapter;
+  RESOURCES?: BlobStoreAdapter;
+  EDGE_EVER_DISABLE_BUILTIN_STORAGE?: string;
 };
 
 /**
@@ -28,10 +29,10 @@ export const createCloudflareStorageAdapter = (
   bindings: CloudflareStorageBindings,
 ): StorageAdapter => ({
   db: bindings.DB,
-  resources: bindings.RESOURCES,
+  resources: bindings.EDGE_EVER_DISABLE_BUILTIN_STORAGE === "true" ? undefined : bindings.RESOURCES,
   diagnostics: {
     database: "d1",
-    resources: "r2",
+    resources: bindings.EDGE_EVER_DISABLE_BUILTIN_STORAGE === "true" ? "disabled" : "r2",
     migrationTable: "d1_migrations",
   },
 });

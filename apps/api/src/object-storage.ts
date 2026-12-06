@@ -1,7 +1,7 @@
 import type { ObjectStorageSettings } from "@edgeever/shared";
 import { AppError } from "./app-error";
 import { decryptSecret, encryptSecret } from "./secret-encryption";
-import type { BlobStoreAdapter, DatabaseAdapter } from "./storage-contract";
+import type { DatabaseAdapter, StorageAdapter } from "./storage-contract";
 import { createWorkerS3BlobStore, type WorkerS3Config } from "./worker-s3-blob-store";
 
 export const BUILTIN_STORAGE_CONFIG_ID = "builtin";
@@ -58,7 +58,7 @@ export type ObjectStorageConfigRow = {
 };
 
 type ObjectStorageEnvironment = {
-  storage: { db: DatabaseAdapter; resources: BlobStoreAdapter };
+  storage: Pick<StorageAdapter, "db" | "resources">;
   EDGE_EVER_AUTH_PASSWORD?: string;
   EDGE_EVER_AUTH_PASSWORD_HASH?: string;
   EDGE_EVER_AUTH_PASSWORD_FALLBACK?: string;
@@ -161,6 +161,13 @@ export const resolveObjectStorage = async (env: ObjectStorageEnvironment, config
   }
 
   if (!row || row.provider === "builtin") {
+    if (!env.storage.resources) {
+      throw new AppError(
+        "object_storage_unavailable",
+        "Built-in attachment storage is disabled on this instance. Use an external image link for images.",
+        503,
+      );
+    }
     return {
       configId: BUILTIN_STORAGE_CONFIG_ID,
       bucketName: env.EDGE_EVER_R2_BUCKET_NAME?.trim() || "edgeever-resources",

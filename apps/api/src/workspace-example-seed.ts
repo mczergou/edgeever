@@ -143,7 +143,8 @@ export const ensureWorkspaceExampleSeed = async (env: Bindings, workspaceId: str
     return;
   }
 
-  if (typeof env.storage.resources?.put !== "function") return;
+  const resources = env.storage.resources;
+  if (typeof resources?.put !== "function") return;
 
   const projects = await db.prepare(
     `SELECT id FROM notebooks
@@ -267,7 +268,7 @@ export const ensureWorkspaceExampleSeed = async (env: Bindings, workspaceId: str
     const extension = "svg" in resource ? "svg" : resource.filename.split(".").pop() || "bin";
     const resourceId = mapId(resource.id);
     const objectKey = `examples/${workspaceId}/${resourceId}.${extension}`;
-    await env.storage.resources.put(objectKey, bytes, {
+    await resources.put(objectKey, bytes, {
       httpMetadata: {
         contentType: resource.mimeType,
         cacheControl: "private, max-age=3600",

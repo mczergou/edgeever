@@ -261,6 +261,7 @@ const getAppliedMigration = async (env: Bindings) => {
 const getActiveObjectStorageProvider = async (env: Bindings) => {
   try {
     const active = await getActiveObjectStorageConfig(env.storage.db);
+    if (active?.provider === "builtin" && env.storage.diagnostics.resources === "disabled") return "disabled";
     return active?.provider === "builtin" || active?.provider === "s3"
       ? active.provider
       : "unknown";
@@ -276,7 +277,7 @@ app.get("/api/health", async (c) => {
     return authNotConfigured(c);
   }
 
-  if (!c.env.storage.resources) {
+  if (!c.env.storage.resources && c.env.storage.diagnostics.resources !== "disabled") {
     return c.json(
       {
         error: {
@@ -704,6 +705,8 @@ const ensureDemoSeed = async (
   options: { overwriteExisting?: boolean; refreshResources?: boolean } = {},
 ) => {
   const db = env.storage.db;
+  const resources = env.storage.resources;
+  if (!resources) throw new AppError("object_storage_unavailable", "Demo mode requires built-in attachment storage.", 503);
   const now = isoNow();
   const active = await readActiveTableStorage(db, DEFAULT_WORKSPACE_ID, "");
   const tableStore = new SharedTableStore(db);
@@ -973,7 +976,7 @@ const ensureDemoSeed = async (
     const objectKey = `demo/${resource.memoId}/${resource.id}.${extension}`;
 
     if (options.refreshResources || !existingResourceIds.has(resource.id)) {
-      await env.storage.resources.put(objectKey, bytes, {
+      await resources.put(objectKey, bytes, {
         httpMetadata: {
           contentType: resource.mimeType,
           cacheControl: "private, max-age=3600",

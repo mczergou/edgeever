@@ -3,6 +3,7 @@ import { Database } from "bun:sqlite";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createCloudflareStorageAdapter } from "./cloudflare-storage-adapter.ts";
 import { clampNumber } from "./entity-utils.ts";
 import { fetchEdgeEverApp } from "./index.ts";
 import { createSelfHostedStorageAdapter } from "./self-hosted-storage-adapter.ts";
@@ -14,10 +15,10 @@ afterEach(async () => {
   await Promise.all(temporaryDirectories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
 });
 
-const createEnvironment = async () => {
+const createEnvironment = async ({ inMemory = false } = {}) => {
   const directory = await mkdtemp(`${tmpdir()}/edgeever-request-errors-`);
   temporaryDirectories.push(directory);
-  const database = new Database(join(directory, "edgeever.sqlite"), { create: true });
+  const database = new Database(inMemory ? ":memory:" : join(directory, "edgeever.sqlite"), { create: true });
   databases.push(database);
   database.exec("PRAGMA foreign_keys = ON");
   const migrationDirectory = new URL("../../../migrations/", import.meta.url);
@@ -42,6 +43,74 @@ const jsonPost = (body) => ({
   method: "POST",
   headers: { "Content-Type": "application/json" },
   body,
+});
+
+
+describe("D1-only Cloudflare deployments", () => {
+  test("requires authentication, saves external image links, and rejects binary attachments", async () => {
+    const fixture = await createEnvironment({ inMemory: true });
+    const bindings = { DB: fixture.storage.db };
+    const environment = {
+      ...fixture,
+      storage: createCloudflareStorageAdapter(bindings),
+      EDGE_EVER_ALLOW_UNAUTHENTICATED: undefined,
+      EDGE_EVER_AUTH_USERNAME: "admin",
+      EDGE_EVER_AUTH_PASSWORD: "test-only-d1-deployment-password",
+      EDGE_EVER_RUNTIME: "cloudflare-workers",
+    };
+
+    const accidentalMissingBinding = await request(environment, "/api/health");
+    expect(accidentalMissingBinding.status).toBe(503);
+    expect((await accidentalMissingBinding.json()).error.code).toBe("object_storage_not_ready");
+
+    environment.storage = createCloudflareStorageAdapter({
+      ...bindings,
+      EDGE_EVER_DISABLE_BUILTIN_STORAGE: "true",
+    });
+    const health = await request(environment, "/api/health");
+    expect(health.status).toBe(200);
+    expect(await health.json()).toMatchObject({
+      ok: true,
+      storage: { database: "d1", resources: "disabled" },
+    });
+    expect((await request(environment, "/api/v1/memos")).status).toBe(401);
+
+    const login = await request(environment, "/api/v1/auth/login", jsonPost(JSON.stringify({
+      username: "admin",
+      password: environment.EDGE_EVER_AUTH_PASSWORD,
+    })));
+    expect(login.status).toBe(200);
+    const cookie = login.headers.get("Set-Cookie")?.split(";")[0];
+    expect(cookie).toBeTruthy();
+    const write = (path, body) => request(environment, path, {
+      ...jsonPost(JSON.stringify(body)),
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+    });
+
+    const notebook = await write("/api/v1/notebooks", { name: "External-image notes" });
+    expect(notebook.status).toBe(201);
+    const imageUrl = "https://images.example.com/note.png";
+    const created = await write("/api/v1/memos", {
+      notebookId: (await notebook.json()).notebook.id,
+      title: "Hosted image",
+      contentMarkdown: `![Hosted image](${imageUrl})`,
+    });
+    expect(created.status).toBe(201);
+    const memoPath = `/api/v1/memos/${(await created.json()).memo.id}`;
+    const readBack = await request(environment, memoPath, { headers: { Cookie: cookie } });
+    expect(readBack.status).toBe(200);
+    expect(JSON.stringify(await readBack.json())).toContain(imageUrl);
+
+    const form = new FormData();
+    form.set("file", new File(["test"], "attachment.txt", { type: "text/plain" }));
+    const upload = await request(environment, `${memoPath}/resources`, {
+      method: "POST",
+      headers: { Cookie: cookie },
+      body: form,
+    });
+    expect(upload.status).toBe(503);
+    expect((await upload.json()).error.code).toBe("object_storage_unavailable");
+  });
 });
 
 describe("API request errors", () => {

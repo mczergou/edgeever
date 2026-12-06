@@ -86,10 +86,10 @@ export type BlobStoreAdapter = {
 /** The complete persistence surface consumed by the API. */
 export type StorageAdapter = {
   db: DatabaseAdapter;
-  resources: BlobStoreAdapter;
+  resources?: BlobStoreAdapter;
   diagnostics: {
     database: "d1" | "sqlite";
-    resources: "r2" | "filesystem" | "s3";
+    resources: "r2" | "filesystem" | "s3" | "disabled";
     migrationTable: "d1_migrations" | "_edgeever_migrations";
   };
 };
