@@ -1,0 +1,7 @@
+name = "edgeever-mczergou"
+compatibility_date = "2026-06-26"
+pages_build_output_dir = "./public"
+
+[[services]]
+binding = "EDGE_EVER"
+service = "edgeever"
